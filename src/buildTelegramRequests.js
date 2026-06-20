@@ -1,0 +1,1 @@
+const src=$('Code - Shop Bot Engine').first().json; return (src.messages||[]).map(m=>({json:{method:m.method||'sendMessage',body:JSON.stringify(m.body)}}));

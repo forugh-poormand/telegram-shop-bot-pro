@@ -1,0 +1,18 @@
+{
+  "name": "telegram-shop-bot-pro",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Portfolio-ready Telegram shop automation built with n8n, PostgreSQL, Google Sheets, and Telegram Bot API.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "n8n",
+    "telegram-bot",
+    "postgresql",
+    "google-sheets",
+    "workflow-automation",
+    "ecommerce"
+  ],
+  "license": "MIT"
+}

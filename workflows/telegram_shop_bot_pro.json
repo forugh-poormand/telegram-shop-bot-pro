@@ -1,0 +1,302 @@
+{
+  "name": "Telegram Shop Bot - Catalog Buttons Cart Reservation PostgreSQL",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "### Telegram Shop Bot Pro\n\nProfessional n8n workflow for a Telegram shop bot with:\n- category/subcategory buttons\n- all-items option\n- product photos\n- favorites\n- new/bestseller lists\n- cart\n- 30-minute reservation\n- card-to-card receipt upload\n- admin payment approval\n\nAfter import:\n1) Connect Telegram, Google Sheets and PostgreSQL credentials.\n2) Run `database/schema.sql` in PostgreSQL.\n3) Upload `google-sheets/catalog_template.xlsx` to Google Sheets.\n4) Replace `PUT_GOOGLE_SHEET_ID_HERE` with your Google Sheet ID in both Google Sheets nodes.\n5) Set `TELEGRAM_BOT_TOKEN` in your n8n environment or replace the HTTP node URL locally.\n\nDo not commit real bot tokens, card numbers, customer data, or production sheet IDs.\n",
+        "height": 420,
+        "width": 680
+      },
+      "id": "b5e1174d-bc60-49ae-948b-77593a5704ce",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "c04c704c-b0fd-47c5-a72f-5145cbc14e4f",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        304,
+        544
+      ],
+      "webhookId": "b0835986-13b5-43b4-89da-550c3aa41e0d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg=$json.message; const cb=$json.callback_query; if(cb){return [{json:{inputType:'callback',chatId:String(cb.message.chat.id),messageId:cb.message.message_id,callbackQueryId:cb.id,callbackData:cb.data||'',text:cb.data||'',from:cb.from||{},photoFileId:'',raw:$json}}];} if(msg){let photoFileId=''; if(Array.isArray(msg.photo)&&msg.photo.length) photoFileId=msg.photo[msg.photo.length-1].file_id; return [{json:{inputType:photoFileId?'photo':'message',chatId:String(msg.chat.id),messageId:msg.message_id,callbackQueryId:'',callbackData:'',text:msg.text||msg.caption||'',from:msg.from||{},photoFileId,raw:$json}}];} return [];"
+      },
+      "id": "3b7d9967-6fae-4503-a4ce-058c595c1877",
+      "name": "Code - Extract Telegram Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (SELECT row_to_json(s) FROM chat_state s WHERE s.chat_id='{{ $json.chatId }}') AS state,(SELECT row_to_json(c) FROM carts c WHERE c.chat_id='{{ $json.chatId }}' AND c.status='open' ORDER BY c.created_at DESC LIMIT 1) AS cart,(SELECT COALESCE(jsonb_agg(row_to_json(x)),'[]'::jsonb) FROM (SELECT ci.* FROM cart_items ci JOIN carts c ON c.id=ci.cart_id WHERE c.chat_id='{{ $json.chatId }}' AND c.status='open' ORDER BY ci.id) x) AS cart_items,(SELECT COALESCE(jsonb_agg(row_to_json(o)),'[]'::jsonb) FROM (SELECT order_no,status,payment_method,total_amount,reserved_until,created_at FROM orders WHERE chat_id='{{ $json.chatId }}' ORDER BY created_at DESC LIMIT 5) o) AS orders,(SELECT COALESCE(jsonb_agg(row_to_json(f)),'[]'::jsonb) FROM (SELECT product_key,product_name,category,subcategory,image,unit_price,created_at FROM favorites WHERE chat_id='{{ $json.chatId }}' ORDER BY created_at DESC LIMIT 20) f) AS favorites;",
+        "options": {}
+      },
+      "id": "98f5cff7-dd0a-4220-bf9a-499699629c08",
+      "name": "Postgres - Read Context",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        832,
+        544
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_GOOGLE_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "🏢 اطلاعات کسب‌وکار",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "878414c5-c729-46d2-b6f2-61de138dc8fd",
+      "name": "Google Sheets - Business Info",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1088,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows=items.map(i=>i.json); const businessInfo={}; let activeSheet=null; for(const row of rows){const vals=Object.values(row); const key=vals[0], value=vals[1]; if(!key) continue; businessInfo[String(key).trim()]=value; const k=String(key).toLowerCase(); if(String(key).includes('نام شیت فعال')||String(key).includes('شیت فعال')||k.includes('active')) activeSheet=value;} if(!activeSheet) activeSheet='محصولات'; return [{json:{businessInfo,activeSheet}}];"
+      },
+      "id": "ed88b37c-92be-49e0-bb41-c1cc7eaebcdf",
+      "name": "Code - Extract Active Sheet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_GOOGLE_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{ $json.activeSheet }}",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "8986fc26-dd73-4460-807d-502a1e4924bf",
+      "name": "Google Sheets - Read Catalog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1600,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst input = $('Code - Extract Telegram Input').first().json;\nconst ctx = $('Postgres - Read Context').first()?.json || {};\nconst businessInfo = $('Code - Extract Active Sheet').first().json.businessInfo || {};\nconst rows = items.map(i => i.json);\n\nfunction get(row, names, idx, def='') { for (const n of names) if (row[n] !== undefined && row[n] !== null && String(row[n]).trim() !== '') return row[n]; return Object.values(row)[idx] ?? def; }\nfunction norm(v){ return String(v ?? '').trim(); }\nfunction yes(v){ return ['بله','yes','true','1','y'].includes(norm(v).toLowerCase()); }\nfunction splitList(v){ return norm(v).split(/[,،|]/).map(x=>x.trim()).filter(Boolean); }\nfunction num(v){ const m=String(v ?? '').replace(/,/g,'').match(/[0-9]+(\\.[0-9]+)?/); return m ? Number(m[0]) : 0; }\nfunction uniq(arr){ return [...new Set(arr.filter(Boolean))]; }\nfunction sql(v){ return String(v ?? '').replace(/'/g,\"''\"); }\nfunction rowsOf(buttons, per=2){ const out=[]; for(let i=0;i<buttons.length;i+=per) out.push(buttons.slice(i,i+per)); return out; }\nfunction setting(keys, def='') { for (const k of keys) if (businessInfo[k] !== undefined && businessInfo[k] !== '') return businessInfo[k]; return def; }\nfunction money(n){ return Number(n || 0).toLocaleString('fa-IR'); }\nfunction safeText(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }\n\nconst storeName = setting(['نام فروشگاه','store_name','فروشگاه'], 'فروشگاه');\nconst supportChatId = String(setting(['support_chat_id','شناسه پشتیبانی','چت آیدی پشتیبانی'], '') || '').trim();\nconst cardNumber = setting(['شماره کارت','card_number'], 'PUT_CARD_NUMBER_IN_SHEET');\nconst cardHolder = setting(['صاحب کارت','card_holder'], 'PUT_CARD_HOLDER_IN_SHEET');\nconst websiteUrl = setting(['website_checkout_url','لینک پرداخت سایت','آدرس سایت'], '');\nconst reservationMinutes = Number(setting(['reservation_minutes','مدت رزرو'], 30)) || 30;\nconst currency = setting(['currency','واحد پول'], 'تومان');\nconst maxProducts = Number(setting(['max_products_per_list','حداکثر نمایش محصول'], 12)) || 12;\n\nlet catalog = rows.map((row, idx) => {\n  const image1 = norm(get(row,['image','image_1','تصویر'],8));\n  const imgs = [image1, norm(get(row,['image_2','تصویر ۲'],9)), norm(get(row,['image_3','تصویر ۳'],10)), norm(get(row,['image_4','تصویر ۴'],11))].filter(Boolean);\n  return {\n    category: norm(get(row,['category','دسته','دسته‌بندی'],0)) || 'سایر',\n    subcategory: norm(get(row,['subcategory','زیر دسته','زیرشاخه'],1)) || 'سایر',\n    product_key: norm(get(row,['product_key','sku','کد محصول'],2)) || 'p'+idx,\n    name: norm(get(row,['name','نام محصول','محصول / خدمت','محصول'],3)),\n    description: norm(get(row,['description','توضیحات'],4)),\n    priceText: norm(get(row,['price','قیمت'],5)),\n    price: num(get(row,['price','قیمت'],5)),\n    available: norm(get(row,['available','موجودی','فعال'],6)) || 'بله',\n    order: Number(get(row,['order','ترتیب'],7,999)) || 999,\n    image: image1,\n    images: imgs,\n    sizes: splitList(get(row,['sizes','سایزها','سایز'],12)),\n    colors: splitList(get(row,['colors','رنگ‌ها','رنگ'],13)),\n    product_url: norm(get(row,['product_url','لینک محصول'],14)),\n    is_new: yes(get(row,['is_new','جدید'],15)),\n    is_bestseller: yes(get(row,['is_bestseller','پرفروش'],16)),\n    stock: Number(get(row,['stock','موجودی عددی'],17,0)) || 0\n  };\n}).filter(p => p.name && !['خیر','نه','ناموجود','0','false'].includes(p.available.toLowerCase())).sort((a,b)=>a.order-b.order);\n\nconst categories = uniq(catalog.map(p=>p.category));\nconst state = ctx.state || {};\nconst cartItems = Array.isArray(ctx.cart_items) ? ctx.cart_items : [];\nconst orders = Array.isArray(ctx.orders) ? ctx.orders : [];\nconst favorites = Array.isArray(ctx.favorites) ? ctx.favorites : [];\nlet queries = [\n  `UPDATE orders SET status='expired', updated_at=NOW() WHERE status IN ('pending_payment','pending_review') AND reserved_until < NOW();`,\n  `UPDATE carts SET status='expired', updated_at=NOW() WHERE status IN ('open','pending_payment') AND reserved_until IS NOT NULL AND reserved_until < NOW();`\n];\nlet messages = [];\n\nfunction send(chat_id, text, keyboard=null) { const body={chat_id:String(chat_id), text, parse_mode:'HTML'}; if(keyboard) body.reply_markup=keyboard; messages.push({method:'sendMessage', body}); }\nfunction sendPhoto(chat_id, file_or_url, caption, keyboard=null){ const body={chat_id:String(chat_id), photo:file_or_url, caption, parse_mode:'HTML'}; if(keyboard) body.reply_markup=keyboard; messages.push({method:'sendPhoto', body}); }\nfunction sendProduct(p, keyboard=null){\n  const caption = `👕 <b>${safeText(p.name)}</b>\\n${p.description ? safeText(p.description)+'\\n' : ''}${p.priceText ? '💰 قیمت: '+safeText(p.priceText)+' '+currency+'\\n' : ''}${p.sizes.length?'📏 سایزها: '+safeText(p.sizes.join('، '))+'\\n':''}${p.colors.length?'🎨 رنگ‌ها: '+safeText(p.colors.join('، '))+'\\n':''}`;\n  if (p.image) sendPhoto(input.chatId, p.image, caption, keyboard); else send(input.chatId, caption, keyboard);\n}\nfunction stateSql(level, pending='') { queries.push(`INSERT INTO bot_users(chat_id, first_name, username, updated_at) VALUES ('${sql(input.chatId)}','${sql(input.from.first_name || '')}','${sql(input.from.username || '')}',NOW()) ON CONFLICT(chat_id) DO UPDATE SET first_name=EXCLUDED.first_name, username=EXCLUDED.username, updated_at=NOW();`); queries.push(`INSERT INTO chat_state(chat_id,current_level,pending_order_no,updated_at) VALUES ('${sql(input.chatId)}','${sql(level)}','${sql(pending)}',NOW()) ON CONFLICT(chat_id) DO UPDATE SET current_level=EXCLUDED.current_level, pending_order_no=EXCLUDED.pending_order_no, updated_at=NOW();`); }\n\nfunction mainMenu(){ return {inline_keyboard:[[ {text:'🛍 خرید', callback_data:'buy'}, {text:'📦 پیگیری سفارش', callback_data:'track'} ],[ {text:'🔥 پرفروش‌ها', callback_data:'best'}, {text:'🆕 جدیدترین‌ها', callback_data:'new'} ],[ {text:'❤️ علاقه‌مندی‌ها', callback_data:'fav'} ]]}; }\nfunction categoryMenu(){ return {inline_keyboard:[[{text:'📋 همه محصولات',callback_data:'all'}],...rowsOf(categories.map((c,i)=>({text:c,callback_data:`cat:${i}`})),2),[{text:'🧺 مشاهده سبد',callback_data:'cart'},{text:'🏠 منوی اصلی',callback_data:'home'}]]}; }\nfunction subMenu(ci){ const cat=categories[ci]; const subs=uniq(catalog.filter(p=>p.category===cat).map(p=>p.subcategory)); return {subs, keyboard:{inline_keyboard:[[{text:`📋 همه محصولات ${cat}`,callback_data:`allcat:${ci}`}],...subs.map((s,i)=>[{text:s,callback_data:`sub:${ci}:${i}`}]),[{text:'⬅️ دسته‌ها',callback_data:'buy'}]]}}; }\nfunction productMenu(ci,si){ const {subs}=subMenu(ci); const cat=categories[ci]; const sub=subs[si]; const products=catalog.filter(p=>p.category===cat && p.subcategory===sub); return {products, keyboard:{inline_keyboard:[[{text:`📋 همه محصولات ${sub}`,callback_data:`allsub:${ci}:${si}`}],...products.map((p,i)=>[{text:`${p.name}${p.priceText ? ' — '+p.priceText : ''}`, callback_data:`prd:${ci}:${si}:${i}`}]),[{text:'⬅️ زیرشاخه‌ها',callback_data:`cat:${ci}`}],[{text:'🧺 سبد',callback_data:'cart'}]]}}; }\nfunction productSelectionKeyboard(p, ci, si, pi){\n  let keyboard=[];\n  if(p.sizes.length) keyboard.push([{text:'📏 همه سایزها / فرقی ندارد',callback_data:`sz:${ci}:${si}:${pi}:x`}], ...rowsOf(p.sizes.map((s,i)=>({text:`سایز ${s}`,callback_data:`sz:${ci}:${si}:${pi}:${i}`})),3));\n  else if(p.colors.length) keyboard.push([{text:'🎨 همه رنگ‌ها / فرقی ندارد',callback_data:`ad:${ci}:${si}:${pi}:x:x`}], ...rowsOf(p.colors.map((c,i)=>({text:`رنگ ${c}`,callback_data:`ad:${ci}:${si}:${pi}:x:${i}`})),2));\n  else keyboard.push([{text:'➕ افزودن به سبد',callback_data:`ad:${ci}:${si}:${pi}:x:x`}]);\n  keyboard.push([{text:'❤️ علاقه‌مندی', callback_data:`favadd:${p.product_key}`}]);\n  if(p.product_url) keyboard.push([{text:'🌐 مشاهده در سایت', url:p.product_url}]);\n  keyboard.push([{text:'⬅️ محصولات',callback_data:`sub:${ci}:${si}`},{text:'🧺 سبد',callback_data:'cart'}]);\n  return {inline_keyboard:keyboard};\n}\nfunction cartText(){ if(!cartItems.length) return 'سبد خرید شما خالی است.'; const lines=cartItems.map((it,i)=>`${i+1}) ${safeText(it.product_name)}${it.size?` / سایز ${safeText(it.size)}`:''}${it.color?` / رنگ ${safeText(it.color)}`:''} × ${it.qty} — ${money(it.unit_price)}`); const total=cartItems.reduce((s,it)=>s+Number(it.unit_price||0)*Number(it.qty||1),0); return `🧺 سبد خرید شما:\\n\\n${lines.join('\\n')}\\n\\nجمع: ${money(total)} ${currency}\\n⏳ رزرو پس از ثبت سفارش ${reservationMinutes} دقیقه اعتبار دارد.`; }\nfunction cartKeyboard(){ return {inline_keyboard:[[ {text:'➕ ادامه خرید',callback_data:'buy'}, {text:'✅ ثبت سفارش',callback_data:'checkout'} ],[{text:'🗑 خالی کردن سبد',callback_data:'clearcart'}],[{text:'🏠 منوی اصلی',callback_data:'home'}]]}; }\nfunction addItem(p,size='',color=''){ queries.push(`INSERT INTO carts(chat_id,status,reserved_until) SELECT '${sql(input.chatId)}','open',NOW()+INTERVAL '${reservationMinutes} minutes' WHERE NOT EXISTS (SELECT 1 FROM carts WHERE chat_id='${sql(input.chatId)}' AND status='open');`); queries.push(`INSERT INTO cart_items(cart_id,product_key,product_name,category,subcategory,size,color,qty,unit_price) SELECT id,'${sql(p.product_key)}','${sql(p.name)}','${sql(p.category)}','${sql(p.subcategory)}','${sql(size)}','${sql(color)}',1,${p.price||0} FROM carts WHERE chat_id='${sql(input.chatId)}' AND status='open' ORDER BY created_at DESC LIMIT 1;`); send(input.chatId, `✅ ${safeText(p.name)}${size?' / سایز '+safeText(size):' / همه سایزها'}${color?' / رنگ '+safeText(color):' / همه رنگ‌ها'} به سبد اضافه شد.`, {inline_keyboard:[[ {text:'🧺 مشاهده سبد',callback_data:'cart'}, {text:'➕ ادامه خرید',callback_data:'buy'} ]]}); }\nfunction listProducts(title, list){ const arr=list.slice(0,maxProducts); if(!arr.length){ send(input.chatId,'محصولی برای نمایش وجود ندارد.',mainMenu()); return; } send(input.chatId, `${title}\\n${arr.length} محصول نمایش داده می‌شود:`, {inline_keyboard:[[ {text:'🧺 سبد خرید', callback_data:'cart'}, {text:'🏠 منوی اصلی', callback_data:'home'} ]]}); arr.forEach(p => { const ci=categories.indexOf(p.category); const subs=subMenu(ci).subs; const si=subs.indexOf(p.subcategory); const products=productMenu(ci,si).products; const pi=products.findIndex(x=>x.product_key===p.product_key); const kb={inline_keyboard:[[ {text:'انتخاب محصول',callback_data:`prd:${ci}:${si}:${pi}`}, {text:'❤️ علاقه‌مندی',callback_data:`favadd:${p.product_key}`} ]]}; sendProduct(p,kb); }); }\nfunction findProductByKey(key){ return catalog.find(p=>p.product_key===key); }\n\nconst cb=input.callbackData||''; const txt=String(input.text||'').trim();\nif (cb.startsWith('ap:') || cb.startsWith('rj:')) { const [act, orderNo, customerChat]=cb.split(':'); const ok=act==='ap'; queries.push(`UPDATE orders SET status='${ok?'paid':'rejected'}', updated_at=NOW() WHERE order_no='${sql(orderNo)}';`); queries.push(`UPDATE payments SET status='${ok?'approved':'rejected'}', reviewed_at=NOW() WHERE order_no='${sql(orderNo)}';`); send(input.chatId, `${ok?'✅':'❌'} سفارش ${orderNo} ${ok?'تایید':'رد'} شد.`); send(customerChat, ok?`✅ پرداخت شما تایید شد.\\nشماره سفارش: <b>${orderNo}</b>`:`❌ رسید سفارش <b>${orderNo}</b> تایید نشد.`); }\nelse if (input.inputType==='photo' && state.current_level==='waiting_receipt' && state.pending_order_no) { const orderNo=state.pending_order_no; queries.push(`INSERT INTO payments(order_no, chat_id, telegram_file_id, status) VALUES ('${sql(orderNo)}','${sql(input.chatId)}','${sql(input.photoFileId)}','pending_review');`); queries.push(`UPDATE orders SET status='pending_review', updated_at=NOW() WHERE order_no='${sql(orderNo)}';`); stateSql('receipt_sent', orderNo); send(input.chatId, `رسید دریافت شد ✅\\nشماره سفارش: <b>${orderNo}</b>`); if(supportChatId) sendPhoto(supportChatId,input.photoFileId,`🧾 رسید جدید\\nسفارش: <b>${orderNo}</b>\\nمشتری: <code>${input.chatId}</code>`,{inline_keyboard:[[ {text:'✅ تایید پرداخت',callback_data:`ap:${orderNo}:${input.chatId}`},{text:'❌ رد رسید',callback_data:`rj:${orderNo}:${input.chatId}`} ]]}); }\nelse if (txt==='/start'||txt==='start'||cb==='home') { stateSql('main'); send(input.chatId, `سلام 👋\\nبه ${safeText(storeName)} خوش آمدید.\\nیکی از گزینه‌ها را انتخاب کنید:`, mainMenu()); }\nelse if (cb==='buy') { stateSql('buying'); send(input.chatId, 'دسته محصول را انتخاب کنید:', categoryMenu()); }\nelse if (cb==='all') { stateSql('all_products'); listProducts('📋 همه محصولات', catalog); }\nelse if (cb==='best') { stateSql('best'); listProducts('🔥 محصولات پرفروش', catalog.filter(p=>p.is_bestseller)); }\nelse if (cb==='new') { stateSql('new'); listProducts('🆕 جدیدترین محصولات', catalog.filter(p=>p.is_new)); }\nelse if (cb==='fav') { const favKeys=favorites.map(f=>f.product_key); const favProducts=favKeys.map(k=>findProductByKey(k)).filter(Boolean); listProducts('❤️ علاقه‌مندی‌های شما', favProducts); }\nelse if (cb.startsWith('favadd:')) { const key=cb.split(':')[1]; const p=findProductByKey(key); if(p){ queries.push(`INSERT INTO favorites(chat_id,product_key,product_name,category,subcategory,image,unit_price) VALUES ('${sql(input.chatId)}','${sql(p.product_key)}','${sql(p.name)}','${sql(p.category)}','${sql(p.subcategory)}','${sql(p.image)}',${p.price||0}) ON CONFLICT(chat_id,product_key) DO NOTHING;`); send(input.chatId, `❤️ ${safeText(p.name)} به علاقه‌مندی‌ها اضافه شد.`, {inline_keyboard:[[ {text:'❤️ مشاهده علاقه‌مندی‌ها',callback_data:'fav'}, {text:'🛍 ادامه خرید',callback_data:'buy'} ]]}); } }\nelse if (cb==='track') { stateSql('tracking'); send(input.chatId, orders.length ? 'آخرین سفارش‌های شما:\\n\\n'+orders.map(o=>`• ${o.order_no} — ${o.status} — ${money(o.total_amount)} ${currency}`).join('\\n') : 'هنوز سفارشی برای شما ثبت نشده است.', mainMenu()); }\nelse if (cb.startsWith('cat:')) { const ci=Number(cb.split(':')[1]); const cat=categories[ci]; const m=subMenu(ci); stateSql('category'); send(input.chatId, `زیرشاخه‌های «${safeText(cat)}» را انتخاب کنید:`, m.keyboard); }\nelse if (cb.startsWith('allcat:')) { const ci=Number(cb.split(':')[1]); const cat=categories[ci]; listProducts(`📋 همه محصولات ${cat}`, catalog.filter(p=>p.category===cat)); }\nelse if (cb.startsWith('sub:')) { const [,ciS,siS]=cb.split(':'); const ci=Number(ciS), si=Number(siS); const cat=categories[ci]; const sub=subMenu(ci).subs[si]; const m=productMenu(ci,si); stateSql('subcategory'); send(input.chatId, `محصولات «${safeText(sub)}» در ${safeText(cat)}:`, m.keyboard); }\nelse if (cb.startsWith('allsub:')) { const [,ciS,siS]=cb.split(':'); const ci=Number(ciS), si=Number(siS); const cat=categories[ci]; const sub=subMenu(ci).subs[si]; listProducts(`📋 همه محصولات ${sub}`, catalog.filter(p=>p.category===cat && p.subcategory===sub)); }\nelse if (cb.startsWith('prd:')) { const [,ciS,siS,piS]=cb.split(':'); const ci=Number(ciS), si=Number(siS), pi=Number(piS); const p=productMenu(ci,si).products[pi]; sendProduct(p, productSelectionKeyboard(p,ci,si,pi)); }\nelse if (cb.startsWith('sz:')) { const [,ciS,siS,piS,sziS]=cb.split(':'); const ci=Number(ciS), si=Number(siS), pi=Number(piS); const p=productMenu(ci,si).products[pi]; const size = sziS==='x' ? '' : (p.sizes[Number(sziS)]||''); if(p.colors.length) send(input.chatId, `${size ? 'سایز '+safeText(size) : 'همه سایزها'} انتخاب شد. حالا رنگ را انتخاب کنید:`, {inline_keyboard:[[ {text:'🎨 همه رنگ‌ها / فرقی ندارد', callback_data:`ad:${ci}:${si}:${pi}:${sziS}:x`} ],...rowsOf(p.colors.map((c,i)=>({text:c,callback_data:`ad:${ci}:${si}:${pi}:${sziS}:${i}`})),2),[{text:'⬅️ محصول',callback_data:`prd:${ci}:${si}:${pi}`}]]}); else addItem(p,size,''); }\nelse if (cb.startsWith('ad:')) { const [,ciS,siS,piS,sziS,coliS]=cb.split(':'); const ci=Number(ciS), si=Number(siS), pi=Number(piS); const p=productMenu(ci,si).products[pi]; addItem(p, sziS==='x'?'':(p.sizes[Number(sziS)]||''), coliS==='x'?'':(p.colors[Number(coliS)]||'')); }\nelse if (cb==='cart') { send(input.chatId, cartText(), cartKeyboard()); }\nelse if (cb==='clearcart') { queries.push(`DELETE FROM carts WHERE chat_id='${sql(input.chatId)}' AND status='open';`); send(input.chatId,'سبد خرید خالی شد.',mainMenu()); }\nelse if (cb==='checkout') { if(!cartItems.length) send(input.chatId,'سبد خرید خالی است.',categoryMenu()); else send(input.chatId,'روش پرداخت را انتخاب کنید:',{inline_keyboard:[[ {text:'💳 کارت به کارت',callback_data:'pay_card'}, websiteUrl ? {text:'🌐 پرداخت/ثبت در سایت',callback_data:'pay_site'} : {text:'🌐 سایت فعال نیست',callback_data:'cart'} ],[{text:'⬅️ سبد خرید',callback_data:'cart'}]]}); }\nelse if (cb==='pay_card') { const total=cartItems.reduce((s,it)=>s+Number(it.unit_price||0)*Number(it.qty||1),0); const orderNo='T'+Date.now().toString().slice(-9); queries.push(`INSERT INTO orders(order_no,chat_id,cart_id,status,payment_method,total_amount,reserved_until) SELECT '${orderNo}','${sql(input.chatId)}',id,'pending_payment','card',${total},NOW()+INTERVAL '${reservationMinutes} minutes' FROM carts WHERE chat_id='${sql(input.chatId)}' AND status='open' ORDER BY created_at DESC LIMIT 1;`); for(const it of cartItems) queries.push(`INSERT INTO order_items(order_no,product_key,product_name,category,subcategory,size,color,qty,unit_price) VALUES ('${orderNo}','${sql(it.product_key)}','${sql(it.product_name)}','${sql(it.category)}','${sql(it.subcategory)}','${sql(it.size)}','${sql(it.color)}',${Number(it.qty||1)},${Number(it.unit_price||0)});`); queries.push(`UPDATE carts SET status='pending_payment', reserved_until=NOW()+INTERVAL '${reservationMinutes} minutes', updated_at=NOW() WHERE chat_id='${sql(input.chatId)}' AND status='open';`); stateSql('waiting_receipt',orderNo); send(input.chatId, `شماره سفارش: <b>${orderNo}</b>\\nمبلغ: <b>${money(total)}</b> ${currency}\\n\\nتا ${reservationMinutes} دقیقه مبلغ را کارت‌به‌کارت کنید و عکس رسید را همین‌جا بفرستید.\\n\\nشماره کارت:\\n<code>${safeText(cardNumber)}</code>\\nبه نام: ${safeText(cardHolder)}`); }\nelse if (cb==='pay_site') { send(input.chatId, websiteUrl ? `برای ادامه خرید وارد سایت شوید:\\n${websiteUrl}` : 'لینک سایت تنظیم نشده است.', websiteUrl?{inline_keyboard:[[ {text:'🌐 رفتن به سایت', url:websiteUrl} ],[{text:'🏠 منوی اصلی',callback_data:'home'}]]}:cartKeyboard()); }\nelse { send(input.chatId, 'از منوی زیر ادامه دهید:', mainMenu()); }\nreturn [{ json: { sql: queries.join('\\n'), messages } }];\n"
+      },
+      "id": "9c05ab4d-03e9-4ae2-af4b-dcca4e57cb58",
+      "name": "Code - Shop Bot Engine",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "7ff25825-c42f-4bb1-b671-0b280baf6040",
+      "name": "Postgres - Execute Bot SQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2128,
+        544
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const src=$('Code - Shop Bot Engine').first().json; return (src.messages||[]).map(m=>({json:{method:m.method||'sendMessage',body:JSON.stringify(m.body)}}));"
+      },
+      "id": "94a1d993-1f50-4acb-a8e3-903f9a1e9b39",
+      "name": "Code - Build Telegram Requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2384,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.method }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\n  \"Content-Type\": \"application/json\"\n}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "761b28c0-c8fb-42ce-8f0a-e48fa0e92858",
+      "name": "HTTP Request - Telegram API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        544
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code - Extract Telegram Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Extract Telegram Input": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Read Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Read Context": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Business Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Business Info": {
+      "main": [
+        [
+          {
+            "node": "Code - Extract Active Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Extract Active Sheet": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Read Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Read Catalog": {
+      "main": [
+        [
+          {
+            "node": "Code - Shop Bot Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Shop Bot Engine": {
+      "main": [
+        [
+          {
+            "node": "Postgres - Execute Bot SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres - Execute Bot SQL": {
+      "main": [
+        [
+          {
+            "node": "Code - Build Telegram Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Build Telegram Requests": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Telegram API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "48afee9585bdb9dcbc03fd2d23bed5ecdcdb70f81520d57ecdfdcc4c32e93002"
+  },
+  "tags": []
+}
